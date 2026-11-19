@@ -1,0 +1,6 @@
+{
+  "name": "Tabunganku",
+  "description": "Asisten Keuangan Pribadi Cerdas untuk pencatatan transaksi, anggaran bulanan, laporan arus kas, dan analisis kesehatan finansial.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
