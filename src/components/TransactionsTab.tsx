@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Plus, Search, Trash2 } from 'lucide-react';
+import { Edit2, Plus, Search, Trash2 } from 'lucide-react';
 import { CATEGORY_OPTIONS } from '../data/sampleData';
 import type {
   AppState,
+  Transaction,
   TransactionFilterType,
 } from '../types/finance';
 import { formatRp } from '../utils/calculations';
@@ -11,12 +12,14 @@ import { CategoryIcon, getCategoryIconBg } from './CategoryIcon';
 interface TransactionsTabProps {
   state: AppState;
   onOpenAddModal: () => void;
+  onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: number) => void;
 }
 
 export function TransactionsTab({
   state,
   onOpenAddModal,
+  onEditTransaction,
   onDeleteTransaction,
 }: TransactionsTabProps) {
   const [filterType, setFilterType] = useState<TransactionFilterType>('semua');
@@ -226,6 +229,14 @@ export function TransactionsTab({
                         </span>
                       )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => onEditTransaction(tx)}
+                      aria-label={`Edit transaksi ${tx.merchant}`}
+                      className="p-2 text-slate-400 hover:text-brand-600 rounded-lg hover:bg-brand-50 transition min-h-[36px] min-w-[36px] flex items-center justify-center"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => onDeleteTransaction(tx.id)}

@@ -3,7 +3,9 @@ import type {
   AiScoreBreakdown,
   AppState,
   CalculatedMetrics,
+  CategoryName,
   NotificationItem,
+  ReportBarItem,
   ReportDonutItem,
   ReportPeriod,
   ReportPeriodDataset,
@@ -16,11 +18,13 @@ export function formatRp(amount: number): string {
 }
 
 export function formatCompactRp(amount: number): string {
-  if (Math.abs(amount) >= 1_000_000) {
-    return `Rp${(amount / 1_000_000).toFixed(2).replace('.', ',')}jt`;
+  const sign = amount < 0 ? '-' : '';
+  const abs = Math.abs(amount);
+  if (abs >= 1_000_000) {
+    return `${sign}Rp${(abs / 1_000_000).toFixed(2).replace('.', ',')}jt`;
   }
-  if (Math.abs(amount) >= 1_000) {
-    return `Rp${Math.round(amount / 1_000)}rb`;
+  if (abs >= 1_000) {
+    return `${sign}Rp${Math.round(abs / 1_000)}rb`;
   }
   return formatRp(amount);
 }
@@ -61,13 +65,91 @@ export function getSpentByCategory(state: AppState): Record<string, number> {
   return map;
 }
 
+export function detectSpendingAnomaly(
+  state: AppState,
+  category: CategoryName,
+  amount: number,
+  excludeTxId?: number
+): { isAnomaly: boolean; categoryAvg: number; reason: string } {
+  const categoryExpenses = state.transactions.filter(
+    (t) =>
+      t.type === 'pengeluaran' &&
+      t.category === category &&
+      t.id !== excludeTxId
+  );
+
+  const categoryAvg =
+    categoryExpenses.length > 0
+      ? Math.round(
+          categoryExpenses.reduce((sum, t) => sum + t.amount, 0) /
+            categoryExpenses.length
+        )
+      : 0;
+
+  if (amount > 1_000_000) {
+    return {
+      isAnomaly: true,
+      categoryAvg,
+      reason:
+        categoryAvg > 0
+          ? `Nominal ${formatRp(amount)} melebihi batas wajar Rp1.000.000 dan di atas rata-rata ${category} (${formatRp(categoryAvg)}).`
+          : `Nominal ${formatRp(amount)} melebihi ambang batas transaksi tunggal Rp1.000.000.`,
+    };
+  }
+
+  if (categoryExpenses.length >= 2 && amount >= 250_000 && amount > categoryAvg * 2.5) {
+    return {
+      isAnomaly: true,
+      categoryAvg,
+      reason: `Nominal ${formatRp(amount)} lebih dari 2,5x rata-rata histori kategori ${category} (${formatRp(categoryAvg)}).`,
+    };
+  }
+
+  return { isAnomaly: false, categoryAvg, reason: '' };
+}
+
+function getWeeklyBarsFromTransactions(state: AppState): ReportBarItem[] {
+  const weeks: ReportBarItem[] = [
+    { label: 'M-1', inc: 0, exp: 0 },
+    { label: 'M-2', inc: 0, exp: 0 },
+    { label: 'M-3', inc: 0, exp: 0 },
+    { label: 'M-4', inc: 0, exp: 0 },
+  ];
+
+  for (const tx of state.transactions) {
+    const parts = tx.date.split('-');
+    const day = parseInt(parts[2] || '1', 10);
+    let weekIdx = 0;
+    if (day >= 22) weekIdx = 3;
+    else if (day >= 15) weekIdx = 2;
+    else if (day >= 8) weekIdx = 1;
+
+    if (tx.type === 'pemasukan') {
+      weeks[weekIdx].inc += tx.amount;
+    } else {
+      weeks[weekIdx].exp += tx.amount;
+    }
+  }
+
+  return weeks;
+}
+
 export function buildReportPeriodDataset(
   period: ReportPeriod,
   state: AppState,
   metrics: CalculatedMetrics
 ): ReportPeriodDataset {
   if (period !== 'bulanini') {
-    return REPORT_PERIOD_DATA[period];
+    const base = REPORT_PERIOD_DATA[period];
+    if (period === '6bulan' || period === '1tahun') {
+      const updatedBars = base.barItems.map((item, idx) =>
+        idx === base.barItems.length - 1
+          ? { ...item, inc: metrics.totalIncome, exp: metrics.totalExpense }
+          : item
+      );
+      return { ...base, barItems: updatedBars };
+    }
+    return base;
   }
 
   const catExpenses = getSpentByCategory(state);
@@ -81,37 +163,29 @@ export function buildReportPeriodDataset(
       color: colors[index % colors.length],
     }));
 
-  const week4Expense =
-    metrics.totalExpense > 4250000
-      ? metrics.totalExpense - 4250000
-      : Math.max(metrics.totalExpense - 1700000, 390000);
+  const weeklyBars = getWeeklyBarsFromTransactions(state);
 
   return {
     netCashflow: metrics.netCashflow,
-    netGrowth: '+12,4% vs bulan lalu',
+    netGrowth: metrics.netCashflow >= 0 ? 'Surplus bulan ini' : 'Defisit bulan ini',
     avgDaily: Math.round(metrics.totalExpense / 30),
-    avgGrowth: '-5,2% vs bulan lalu',
+    avgGrowth: 'Estimasi 30 hari',
     projectedSaldo: metrics.currentSaldo + (metrics.netCashflow > 0 ? metrics.netCashflow : 0),
     projectionSub: 'Proyeksi 30 hr lagi',
     barTitle: 'Tren Pemasukan vs Pengeluaran Bulan Ini',
-    barSubtitle: 'Bulan Mei 2026 (Minggu 1 - 4)',
-    barItems: [
-      { label: 'M-1', inc: metrics.totalIncome, exp: 1200000 },
-      { label: 'M-2', inc: 0, exp: 950000 },
-      { label: 'M-3', inc: 0, exp: 550000 },
-      { label: 'M-4', inc: 0, exp: week4Expense },
-    ],
+    barSubtitle: 'Bulan Mei 2026 (Minggu 1 - 4 · Real-time)',
+    barItems: weeklyBars,
     donutSubtitle: 'Berdasarkan transaksi bulan ini',
     donutTotal: formatCompactRp(metrics.totalExpense),
     donutItems:
       donutItems.length > 0
         ? donutItems
-        : [
-            { cat: 'Belum ada pengeluaran', amount: 0, pct: 100, color: '#CBD5E1' },
-          ],
+        : [{ cat: 'Belum ada pengeluaran', amount: 0, pct: 100, color: '#CBD5E1' }],
     achieveTitle: `Rasio tabunganmu di angka ${String(metrics.savingRatio).replace('.', ',')}%!`,
     achieveDesc:
-      'Kamu berhasil mengalokasikan arus kas secara disiplin. Pertahankan ritme finansial ini!',
+      metrics.netCashflow >= 0
+        ? `Arus kas bersih positif sebesar ${formatRp(metrics.netCashflow)}. Pertahankan ritme finansial ini!`
+        : `Pengeluaran melebihi pemasukan sebesar ${formatRp(Math.abs(metrics.netCashflow))}. Evaluasi ulang kategori terbesar.`,
   };
 }
 
@@ -176,6 +250,17 @@ export function generateNotifications(
   const items: NotificationItem[] = [];
   const spentMap = getSpentByCategory(state);
 
+  const anomalyTxs = state.transactions.filter((t) => t.isAnomaly);
+  if (anomalyTxs.length > 0) {
+    const latest = anomalyTxs[0];
+    items.push({
+      id: `anomaly-${latest.id}`,
+      tone: 'amber',
+      title: `Transaksi Anomali Tercatat: ${latest.merchant}`,
+      description: `Nominal ${formatRp(latest.amount)} pada kategori ${latest.category} ditandai sebagai anomali.`,
+    });
+  }
+
   for (const budget of state.budgets) {
     const spent = spentMap[budget.category] || 0;
     const pct = budget.limit > 0 ? Math.round((spent / budget.limit) * 100) : 0;
@@ -218,15 +303,35 @@ export function generateNotifications(
   return items;
 }
 
-export function exportTransactionsCsv(state: AppState, period: ReportPeriod): void {
-  let csv = `Laporan Tabunganku - Periode: ${period}\n`;
-  csv += 'ID,Tipe,Merchant,Kategori,Nominal,Tanggal,Waktu\n';
+export function exportTransactionsCsv(
+  state: AppState,
+  period: ReportPeriod,
+  metrics: CalculatedMetrics
+): void {
+  const lines: string[] = [
+    `Laporan Keuangan Tabunganku - Periode: ${period}`,
+    `Nama Profil,${state.profile.name}`,
+    `Total Saldo Saat Ini,${metrics.currentSaldo}`,
+    `Total Pemasukan,${metrics.totalIncome}`,
+    `Total Pengeluaran,${metrics.totalExpense}`,
+    `Arus Kas Bersih,${metrics.netCashflow}`,
+    `Rasio Tabungan (%),${metrics.savingRatio}`,
+    '',
+    'ID,Tipe,Merchant,Kategori,Nominal,Tanggal,Waktu,Anomali',
+  ];
 
-  for (const t of state.transactions) {
-    csv += `${t.id},${t.type},"${t.merchant.replace(/"/g, '""')}","${t.category}",${t.amount},${t.date},${t.time}\n`;
+  const sorted = [...state.transactions].sort((a, b) =>
+    b.date.localeCompare(a.date)
+  );
+
+  for (const t of sorted) {
+    lines.push(
+      `${t.id},${t.type},"${t.merchant.replace(/"/g, '""')}","${t.category}",${t.amount},${t.date},${t.time},${t.isAnomaly ? 'Ya' : 'Tidak'}`
+    );
   }
 
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const csvContent = '\uFEFF' + lines.join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.setAttribute('href', url);

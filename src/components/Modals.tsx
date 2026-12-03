@@ -20,9 +20,10 @@ import type {
 } from '../types/finance';
 import { formatRp } from '../utils/calculations';
 
-/* 1. ADD TRANSACTION MODAL */
+/* 1. ADD / EDIT TRANSACTION MODAL */
 interface TransactionModalProps {
   open: boolean;
+  isEditing?: boolean;
   initialDraft?: {
     type: TransactionType;
     amount: string;
@@ -42,16 +43,16 @@ interface TransactionModalProps {
 
 export function TransactionModal({
   open,
+  isEditing = false,
   initialDraft,
   onClose,
   onSubmit,
 }: TransactionModalProps) {
-  const today = new Date().toISOString().split('T')[0];
   const [txType, setTxType] = useState<TransactionType>('pengeluaran');
   const [amount, setAmount] = useState('');
   const [merchant, setMerchant] = useState('');
   const [category, setCategory] = useState<CategoryName>('Makan & Minum');
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [suggestedCat, setSuggestedCat] = useState<CategoryName | null>(null);
 
   useEffect(() => {
@@ -64,14 +65,15 @@ export function TransactionModal({
       setDate(initialDraft.date);
       setSuggestedCat(null);
     } else {
+      const todayStr = new Date().toISOString().split('T')[0];
       setTxType('pengeluaran');
       setAmount('');
       setMerchant('');
       setCategory('Makan & Minum');
-      setDate(today);
+      setDate(todayStr);
       setSuggestedCat(null);
     }
-  }, [open, initialDraft, today]);
+  }, [open, initialDraft]);
 
   if (!open) return null;
 
@@ -120,7 +122,7 @@ export function TransactionModal({
       >
         <div className="flex justify-between items-center">
           <h3 id="tx-modal-title" className="text-sm font-bold text-slate-900">
-            Tambah Transaksi Baru
+            {isEditing ? 'Edit Transaksi' : 'Tambah Transaksi Baru'}
           </h3>
           <button
             type="button"
@@ -135,7 +137,10 @@ export function TransactionModal({
         <div className="flex bg-slate-100 p-1 rounded-xl gap-1">
           <button
             type="button"
-            onClick={() => setTxType('pengeluaran')}
+            onClick={() => {
+              setTxType('pengeluaran');
+              if (category === 'Pendapatan') setCategory('Makan & Minum');
+            }}
             className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
               txType === 'pengeluaran'
                 ? 'bg-rose-500 text-white shadow-xs'
@@ -269,6 +274,7 @@ export function TransactionModal({
 interface AnomalyModalProps {
   amount: number | null;
   merchant: string;
+  reason?: string;
   onConfirmWajar: () => void;
   onEdit: () => void;
 }
@@ -276,6 +282,7 @@ interface AnomalyModalProps {
 export function AnomalyModal({
   amount,
   merchant,
+  reason,
   onConfirmWajar,
   onEdit,
 }: AnomalyModalProps) {
@@ -300,8 +307,8 @@ export function AnomalyModal({
             Transaksi {formatRp(amount)} ({merchant}) Terdeteksi Anomali
           </h3>
           <p className="text-xs text-slate-600 mt-2 leading-relaxed">
-            Nominal transaksi ini melampaui rata-rata histori kategorimu. Apakah
-            ini transaksi wajar atau ada kesalahan ketik?
+            {reason ||
+              'Nominal transaksi ini melampaui rata-rata histori kategorimu. Apakah ini transaksi wajar atau ada kesalahan ketik?'}
           </p>
         </div>
         <div className="flex gap-2 pt-1">
@@ -332,6 +339,7 @@ interface BudgetModalProps {
   budgets: BudgetItem[];
   onClose: () => void;
   onSave: (category: CategoryName, limit: number) => void;
+  onDelete?: (category: CategoryName) => void;
 }
 
 export function BudgetModal({
@@ -340,6 +348,7 @@ export function BudgetModal({
   budgets,
   onClose,
   onSave,
+  onDelete,
 }: BudgetModalProps) {
   const [category, setCategory] = useState<CategoryName>('Makan & Minum');
   const [limit, setLimit] = useState('1500000');
@@ -353,6 +362,8 @@ export function BudgetModal({
   }, [open, presetCategory, budgets]);
 
   if (!open) return null;
+
+  const existingForSelected = budgets.some((b) => b.category === category);
 
   const handleCategoryChange = (cat: CategoryName) => {
     setCategory(cat);
@@ -434,12 +445,23 @@ export function BudgetModal({
             />
           </div>
 
-          <button
-            type="submit"
-            className="w-full py-3 bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs rounded-xl shadow-md min-h-[44px]"
-          >
-            Simpan Batas Anggaran
-          </button>
+          <div className="flex gap-2 pt-1">
+            {existingForSelected && budgets.length > 1 && onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(category)}
+                className="px-4 py-3 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl min-h-[44px]"
+              >
+                Hapus
+              </button>
+            )}
+            <button
+              type="submit"
+              className="flex-1 py-3 bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs rounded-xl shadow-md min-h-[44px]"
+            >
+              Simpan Batas Anggaran
+            </button>
+          </div>
         </form>
       </div>
     </div>

@@ -41,7 +41,13 @@ export function AiAdvisorTab({
     .reduce((acc, s) => acc + s.amount, 0);
 
   const projectedSaldo =
-    metrics.currentSaldo + (metrics.netCashflow > 0 ? Math.round(metrics.netCashflow * 0.45) : 0);
+    metrics.currentSaldo + Math.round(metrics.netCashflow * 0.45);
+  const isPositiveFlow = projectedSaldo >= metrics.currentSaldo;
+  const strokeColor = isPositiveFlow ? '#34D399' : '#FB7185';
+  const svgCurvePath = isPositiveFlow
+    ? 'M 10 55 Q 80 42, 150 48 T 290 18'
+    : 'M 10 22 Q 80 34, 150 44 T 290 60';
+  const endY = isPositiveFlow ? 18 : 60;
 
   const handleRecalculateClick = () => {
     onRecalculate();
@@ -168,13 +174,13 @@ export function AiAdvisorTab({
               aria-label="Proyeksi arus kas 30 hari"
             >
               <path
-                d="M 10 55 Q 80 40, 150 60 T 290 18"
+                d={svgCurvePath}
                 fill="none"
-                stroke="#34D399"
+                stroke={strokeColor}
                 strokeWidth="3.5"
                 strokeLinecap="round"
               />
-              <circle cx="290" cy="18" r="4.5" fill="#34D399" />
+              <circle cx="290" cy={endY} r="4.5" fill={strokeColor} />
               <text
                 x="10"
                 y="74"
@@ -188,7 +194,7 @@ export function AiAdvisorTab({
                 x="290"
                 y="74"
                 textAnchor="end"
-                fill="#34D399"
+                fill={strokeColor}
                 fontSize="9.5"
                 fontWeight="700"
               >

@@ -38,6 +38,23 @@ export function DashboardTab({
   const spentMap = getSpentByCategory(state);
   const recentTransactions = state.transactions.slice(0, 4);
 
+  // Sync latest month ("Mei") in 6-month cash flow chart with live transactions
+  const liveMonthlyHistory = state.monthlyHistory.map((item, idx) =>
+    idx === state.monthlyHistory.length - 1
+      ? { ...item, income: metrics.totalIncome, expense: metrics.totalExpense }
+      : item
+  );
+
+  // Compute dynamic AI insight based on live budgets/spending
+  const highestBudgetUsage = state.budgets
+    .map((b) => ({
+      category: b.category,
+      spent: spentMap[b.category] || 0,
+      limit: b.limit,
+      pct: b.limit > 0 ? Math.round(((spentMap[b.category] || 0) / b.limit) * 100) : 0,
+    }))
+    .sort((a, b) => b.pct - a.pct)[0];
+
   const svgWidth = 340;
   const svgHeight = 130;
   const paddingX = 22;
@@ -46,14 +63,14 @@ export function DashboardTab({
   const plotHeight = svgHeight - paddingTop - paddingBottom;
   const maxVal = Math.max(
     10_000_000,
-    ...state.monthlyHistory.map((m) => Math.max(m.income, m.expense))
+    ...liveMonthlyHistory.map((m) => Math.max(m.income, m.expense))
   );
   const stepX =
-    state.monthlyHistory.length > 1
-      ? (svgWidth - paddingX * 2) / (state.monthlyHistory.length - 1)
+    liveMonthlyHistory.length > 1
+      ? (svgWidth - paddingX * 2) / (liveMonthlyHistory.length - 1)
       : 0;
 
-  const chartPoints = state.monthlyHistory.map((item, idx) => {
+  const chartPoints = liveMonthlyHistory.map((item, idx) => {
     const x = paddingX + idx * stepX;
     const yInc = paddingTop + plotHeight - (item.income / maxVal) * plotHeight;
     const yExp = paddingTop + plotHeight - (item.expense / maxVal) * plotHeight;
@@ -441,15 +458,21 @@ export function DashboardTab({
               <span aria-hidden="true" className="text-slate-500">
                 ·
               </span>
-              <span className="text-slate-300 font-medium">Peluang Hemat</span>
+              <span className="text-slate-300 font-medium">
+                {highestBudgetUsage && highestBudgetUsage.pct >= 80
+                  ? 'Peringatan Anggaran'
+                  : 'Peluang Hemat'}
+              </span>
             </div>
             <h4 className="font-bold text-base text-white mb-1.5 leading-snug">
-              Kamu bisa hemat Rp420.000 bulan depan
+              {highestBudgetUsage && highestBudgetUsage.pct >= 80
+                ? `Anggaran ${highestBudgetUsage.category} mencapai ${highestBudgetUsage.pct}%`
+                : 'Kamu bisa hemat Rp420.000 bulan depan'}
             </h4>
             <p className="text-xs text-slate-300 leading-relaxed mb-4">
-              Pengeluaran makan di luar naik 18% bulan ini. Mengurangi 2 kali
-              pesan antar per minggu bisa membantumu mencapai target tabungan
-              lebih cepat.
+              {highestBudgetUsage && highestBudgetUsage.pct >= 80
+                ? `Pengeluaran ${highestBudgetUsage.category} saat ini ${formatRp(highestBudgetUsage.spent)} dari batas ${formatRp(highestBudgetUsage.limit)}. Pantau agar tetap aman hingga akhir bulan.`
+                : 'Pengeluaran makan di luar naik 18% bulan ini. Mengurangi 2 kali pesan antar per minggu bisa membantumu mencapai target tabungan lebih cepat.'}
             </p>
           </div>
           <div>

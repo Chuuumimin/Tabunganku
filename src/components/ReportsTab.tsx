@@ -58,7 +58,7 @@ export function ReportsTab({
     hoveredBarIndex !== null ? periodData.barItems[hoveredBarIndex] : null;
 
   const handleDownloadCsv = () => {
-    exportTransactionsCsv(state, period);
+    exportTransactionsCsv(state, period, metrics);
     onShowToast(`Laporan periode ${period} berhasil diunduh (CSV).`);
   };
 

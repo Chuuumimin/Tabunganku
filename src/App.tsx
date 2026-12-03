@@ -39,6 +39,7 @@ import type {
 import {
   calculateAiScore,
   calculateMetrics,
+  detectSpendingAnomaly,
   formatRp,
   generateNotifications,
 } from './utils/calculations';
@@ -49,6 +50,7 @@ interface PendingTransaction {
   merchant: string;
   category: CategoryName;
   date: string;
+  reason?: string;
 }
 
 const NAV_ITEMS: { id: TabId; label: string; icon: typeof LayoutGrid }[] = [
@@ -66,6 +68,7 @@ export default function App() {
 
   // Modals & drawers
   const [txModalOpen, setTxModalOpen] = useState(false);
+  const [editingTxId, setEditingTxId] = useState<number | null>(null);
   const [txDraft, setTxDraft] = useState<{
     type: TransactionType;
     amount: string;
@@ -137,6 +140,29 @@ export default function App() {
       hour: '2-digit',
       minute: '2-digit',
     });
+
+    if (editingTxId !== null) {
+      setState((prev) => ({
+        ...prev,
+        transactions: prev.transactions.map((item) =>
+          item.id === editingTxId
+            ? {
+                ...item,
+                type: tx.type,
+                merchant: tx.merchant,
+                category: tx.category,
+                amount: tx.amount,
+                date: tx.date,
+                isAnomaly,
+              }
+            : item
+        ),
+      }));
+      setEditingTxId(null);
+      showToast(`Transaksi ${tx.merchant} (${formatRp(tx.amount)}) berhasil diperbarui.`);
+      return;
+    }
+
     const newTx: Transaction = {
       id: Date.now(),
       type: tx.type,
@@ -155,10 +181,18 @@ export default function App() {
   };
 
   const handleSubmitTransaction = (payload: PendingTransaction) => {
-    if (payload.type === 'pengeluaran' && payload.amount > 1_000_000) {
-      setTxModalOpen(false);
-      setPendingAnomaly(payload);
-      return;
+    if (payload.type === 'pengeluaran') {
+      const check = detectSpendingAnomaly(
+        state,
+        payload.category,
+        payload.amount,
+        editingTxId ?? undefined
+      );
+      if (check.isAnomaly) {
+        setTxModalOpen(false);
+        setPendingAnomaly({ ...payload, reason: check.reason });
+        return;
+      }
     }
     commitTransaction(payload, false);
     setTxModalOpen(false);
@@ -185,6 +219,18 @@ export default function App() {
     setTxModalOpen(true);
   };
 
+  const handleStartEditTransaction = (tx: Transaction) => {
+    setEditingTxId(tx.id);
+    setTxDraft({
+      type: tx.type,
+      amount: String(tx.amount),
+      merchant: tx.merchant,
+      category: tx.category,
+      date: tx.date,
+    });
+    setTxModalOpen(true);
+  };
+
   const handleDeleteTransaction = (id: number) => {
     setState((prev) => ({
       ...prev,
@@ -203,6 +249,15 @@ export default function App() {
     });
     setBudgetModalOpen(false);
     showToast(`Anggaran ${category} berhasil diperbarui.`);
+  };
+
+  const handleDeleteBudget = (category: CategoryName) => {
+    setState((prev) => ({
+      ...prev,
+      budgets: prev.budgets.filter((b) => b.category !== category),
+    }));
+    setBudgetModalOpen(false);
+    showToast(`Anggaran kategori ${category} dihapus.`);
   };
 
   const handleAddSavings = (amount: number) => {
@@ -323,6 +378,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                setEditingTxId(null);
                 setTxDraft(null);
                 setTxModalOpen(true);
               }}
@@ -407,6 +463,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                setEditingTxId(null);
                 setTxDraft(null);
                 setTxModalOpen(true);
               }}
@@ -446,9 +503,11 @@ export default function App() {
             <TransactionsTab
               state={state}
               onOpenAddModal={() => {
+                setEditingTxId(null);
                 setTxDraft(null);
                 setTxModalOpen(true);
               }}
+              onEditTransaction={handleStartEditTransaction}
               onDeleteTransaction={handleDeleteTransaction}
             />
           )}
@@ -545,9 +604,11 @@ export default function App() {
       {/* Modals & Drawers */}
       <TransactionModal
         open={txModalOpen}
+        isEditing={editingTxId !== null}
         initialDraft={txDraft}
         onClose={() => {
           setTxModalOpen(false);
+          setEditingTxId(null);
           setTxDraft(null);
         }}
         onSubmit={handleSubmitTransaction}
@@ -556,6 +617,7 @@ export default function App() {
       <AnomalyModal
         amount={pendingAnomaly ? pendingAnomaly.amount : null}
         merchant={pendingAnomaly ? pendingAnomaly.merchant : ''}
+        reason={pendingAnomaly?.reason}
         onConfirmWajar={handleConfirmAnomalyWajar}
         onEdit={handleEditAnomaly}
       />
@@ -566,6 +628,7 @@ export default function App() {
         budgets={state.budgets}
         onClose={() => setBudgetModalOpen(false)}
         onSave={handleSaveBudget}
+        onDelete={handleDeleteBudget}
       />
 
       <SavingsModal
